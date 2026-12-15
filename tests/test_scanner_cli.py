@@ -45,6 +45,29 @@ class TestScannerCLI(unittest.TestCase):
             r_med_exc = self._run(d, "--exclude", "b.conf", "--fail-on", "MEDIUM")
             self.assertEqual(r_med_exc.returncode, 1)
 
+    def test_fail_on_accepts_lowercase_and_mixed_case(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "a.js"), "w", encoding="utf-8") as fh:
+                fh.write("jwt.sign(p, k, { algorithm: 'RS256' });\n")
+            with open(os.path.join(d, "b.conf"), "w", encoding="utf-8") as fh:
+                fh.write("ssl_protocols TLSv1.2;\n")
+
+            self.assertEqual(self._run(d, "--fail-on", "high").returncode, 1)
+            self.assertEqual(self._run(d, "--fail-on", "Medium").returncode, 1)
+            r_hi_exc = self._run(d, "--exclude", "b.conf", "--fail-on", "high")
+            self.assertEqual(r_hi_exc.returncode, 0)
+            r_med_exc = self._run(d, "--exclude", "b.conf", "--fail-on", "medium")
+            self.assertEqual(r_med_exc.returncode, 1)
+
+    def test_fail_on_rejects_unknown_value(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "a.js"), "w", encoding="utf-8") as fh:
+                fh.write("jwt.sign(p, k, { algorithm: 'RS256' });\n")
+
+            r_bad = self._run(d, "--fail-on", "critical")
+            self.assertEqual(r_bad.returncode, 2)
+            self.assertIn("invalid choice", r_bad.stderr)
+
     def test_exclude_with_leading_dot_slash(self):
         with tempfile.TemporaryDirectory() as d:
             with open(os.path.join(d, "a.py"), "w", encoding="utf-8") as fh:
@@ -300,7 +323,7 @@ class TestScannerCLI(unittest.TestCase):
 
             r_json = self._run(d, "--json")
             self.assertEqual(r_json.returncode, 0, r_json.stderr)
-            data = json.loads(r_json.stdout)
+            data = json.loads(r.stdout)
             self.assertEqual({f["file"] for f in data["findings"]}, {"appsettings.json"})
             self.assertEqual(data["skipped"], {"oversized": 1})
 
@@ -343,6 +366,51 @@ class TestScannerCLI(unittest.TestCase):
             for fn in test_files:
                 self.assertEqual(by_file[fn], "tests", fn)
             self.assertEqual(by_file["contest.java"], "src")
+
+    def test_classify_path_mocks_dir_is_tests(self):
+        with tempfile.TemporaryDirectory() as d:
+            mock_files = ["__mocks__/crypto.js", "src/__mocks__/auth.ts"]
+            for rel in mock_files + ["src/auth.ts"]:
+                path = os.path.join(d, *rel.split("/"))
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w", encoding="utf-8") as fh:
+                    fh.write("RS256\n")
+
+            r = self._run(d, "--json")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            by_file = {f["file"].replace("\\", "/"): f["path_type"] for f in json.loads(r.stdout)["findings"]}
+            for rel in mock_files:
+                self.assertEqual(by_file[rel], "tests", rel)
+            self.assertEqual(by_file["src/auth.ts"], "src")
+
+    def test_modern_lockfiles_are_skipped_but_manifests_are_scanned(self):
+        lock_files = [
+            "bun.lock",
+            "Podfile.lock",
+            "Package.resolved",
+            "pubspec.lock",
+            "mix.lock",
+        ]
+        manifest_files = [
+            "package.json",
+            "Podfile",
+            "Package.swift",
+            "pubspec.yaml",
+            "mix.exs",
+        ]
+
+        with tempfile.TemporaryDirectory() as d:
+            for fn in lock_files + manifest_files:
+                with open(os.path.join(d, fn), "w", encoding="utf-8") as fh:
+                    fh.write("RS256\n")
+
+            r = self._run(d, "--json")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            data = json.loads(r.stdout)
+            scanned_files = {f["file"] for f in data["findings"]}
+            self.assertEqual(data["files_scanned"], len(manifest_files))
+            self.assertTrue(all(fn not in scanned_files for fn in lock_files))
+            self.assertEqual(scanned_files, set(manifest_files))
 
 
 if __name__ == "__main__":
