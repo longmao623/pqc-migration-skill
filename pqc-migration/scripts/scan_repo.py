@@ -455,7 +455,7 @@ def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None, long_line_sk
                             deduped[key]["severity"] = cur_sev
                             deduped[key]["line"] = lineno
                             deduped[key]["snippet"] = snippet[:140]
-        return list(deduped.values()), files_scanned
+    return list(deduped.values()), files_scanned
 
 
 def summarize_pqcignore(pqcignore_hits):
@@ -634,7 +634,7 @@ def main():
     if pqcignore_errors:
         for err in pqcignore_errors:
             print(f"error: .pqcignore: {err}", file=sys.stderr)
-            return 2
+        return 2
 
     pqcignore_hits = []
     long_line_skips = []

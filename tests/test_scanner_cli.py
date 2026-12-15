@@ -323,7 +323,7 @@ class TestScannerCLI(unittest.TestCase):
 
             r_json = self._run(d, "--json")
             self.assertEqual(r_json.returncode, 0, r_json.stderr)
-            data = json.loads(r.stdout)
+            data = json.loads(r_json.stdout)
             self.assertEqual({f["file"] for f in data["findings"]}, {"appsettings.json"})
             self.assertEqual(data["skipped"], {"oversized": 1})
 
